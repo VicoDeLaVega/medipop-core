@@ -8,6 +8,8 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
+import 'diagnostic_log.dart';
+
 /// Wraps `speech_to_text` behind a simple API:
 ///   - start()     -> begins listening, streams partial transcripts
 ///   - stop()      -> stops listening, returns the final transcript
@@ -17,7 +19,9 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 /// unless the underlying platform STT does so (which for English is typically
 /// server-assisted on Android; swap to whisper.cpp later for fully offline).
 class SttService {
-  SttService();
+  SttService(this._diagnostics);
+
+  final DiagnosticLog _diagnostics;
 
   final stt.SpeechToText _speech = stt.SpeechToText();
   bool _initialized = false;
@@ -37,25 +41,7 @@ class SttService {
   String get lastFinal => _lastFinal;
   bool get isListening => _speech.isListening;
 
-  final _logController = StreamController<String>.broadcast();
-  final List<String> _logLines = [];
-
-  /// Recent diagnostic lines, shown in the dictation screen's console.
-  List<String> get logLines => List.unmodifiable(_logLines);
-  Stream<String> get logStream => _logController.stream;
-
-  void _log(String message) {
-    debugPrint('[SttService] $message');
-    final now = DateTime.now();
-    final time =
-        '${now.hour.toString().padLeft(2, '0')}:'
-        '${now.minute.toString().padLeft(2, '0')}:'
-        '${now.second.toString().padLeft(2, '0')}';
-    final line = '$time  $message';
-    _logLines.add(line);
-    if (_logLines.length > 200) _logLines.removeAt(0);
-    _logController.add(line);
-  }
+  void _log(String message) => _diagnostics.add('SttService', message);
 
   /// Logs the microphones the system exposes. speech_to_text always records
   /// from the system default input, so this tells the user which ones exist.
@@ -245,12 +231,11 @@ class SttService {
   void dispose() {
     _transcriptController.close();
     _levelController.close();
-    _logController.close();
   }
 }
 
 final sttServiceProvider = Provider<SttService>((ref) {
-  final svc = SttService();
+  final svc = SttService(ref.watch(diagnosticLogProvider));
   ref.onDispose(svc.dispose);
   return svc;
 });

@@ -2,36 +2,42 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../services/stt_service.dart';
+import '../../services/diagnostic_log.dart';
 
-/// Small scrolling console with the dictation diagnostics (permissions,
-/// microphones, recognizer status, errors), newest line at the bottom.
-class SttConsole extends StatefulWidget {
-  const SttConsole({super.key, required this.stt, this.height = 120});
+/// Small scrolling console with the session diagnostics (microphones,
+/// recognizer status, model loading, extraction progress, errors), newest
+/// line at the bottom.
+class LogConsole extends StatefulWidget {
+  const LogConsole({super.key, required this.log, this.height = 140});
 
-  final SttService stt;
+  final DiagnosticLog log;
   final double height;
 
   @override
-  State<SttConsole> createState() => _SttConsoleState();
+  State<LogConsole> createState() => _LogConsoleState();
 }
 
-class _SttConsoleState extends State<SttConsole> {
-  late final List<String> _lines = [...widget.stt.logLines];
+class _LogConsoleState extends State<LogConsole> {
+  late final List<String> _lines = [...widget.log.lines];
   final _scroll = ScrollController();
   StreamSubscription<String>? _sub;
 
   @override
   void initState() {
     super.initState();
-    _sub = widget.stt.logStream.listen((line) {
+    _sub = widget.log.stream.listen((line) {
       if (!mounted) return;
       setState(() => _lines.add(line));
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scroll.hasClients) {
-          _scroll.jumpTo(_scroll.position.maxScrollExtent);
-        }
-      });
+      _scrollToEnd();
+    });
+    _scrollToEnd();
+  }
+
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
     });
   }
 
@@ -54,7 +60,7 @@ class _SttConsoleState extends State<SttConsole> {
       ),
       child: _lines.isEmpty
           ? const Text(
-              'Dictation log — tap the mic to start.',
+              'Log — tap the mic to start.',
               style: TextStyle(
                 color: Color(0xFF8A8A8A),
                 fontFamily: 'monospace',

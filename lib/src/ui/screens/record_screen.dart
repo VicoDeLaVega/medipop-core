@@ -8,7 +8,8 @@ import '../../services/extraction_service.dart';
 import '../../services/stt_service.dart';
 import '../../runtime/providers.dart';
 import '../widgets/mic_button.dart';
-import '../widgets/stt_console.dart';
+import '../../services/diagnostic_log.dart';
+import '../widgets/log_console.dart';
 import '../widgets/vu_meter.dart';
 import 'review_screen.dart';
 
@@ -57,6 +58,7 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
   @override
   void dispose() {
     _sub?.cancel();
+    _extractTick?.cancel();
     _stopLevel();
     unawaited(_stt.cancel());
     super.dispose();
@@ -136,6 +138,12 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
   Future<void> _extract() async {
     if (_transcript.trim().isEmpty) return;
     setState(() => _processing = true);
+    _extractClock
+      ..reset()
+      ..start();
+    _extractTick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
     try {
       final svc = ref.read(extractionServiceProvider);
       final draft = await svc.extract(_transcript, locale: _locale);
@@ -144,14 +152,20 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
         context,
       ).push(MaterialPageRoute(builder: (_) => ReviewScreen(draft: draft)));
     } catch (e) {
+      ref.read(diagnosticLogProvider).add('Extraction', 'Failed: $e');
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Extraction failed: $e')));
     } finally {
+      _extractTick?.cancel();
+      _extractClock.stop();
       if (mounted) setState(() => _processing = false);
     }
   }
+
+  final _extractClock = Stopwatch();
+  Timer? _extractTick;
 
   @override
   Widget build(BuildContext context) {
@@ -231,11 +245,15 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
                   vertical: 14,
                   horizontal: 8,
                 ),
-                child: Text(_processing ? 'Extracting...' : 'Extract fields'),
+                child: Text(
+                  _processing
+                      ? 'Extracting… ${_extractClock.elapsed.inSeconds} s'
+                      : 'Extract fields',
+                ),
               ),
             ),
             const SizedBox(height: 16),
-            SttConsole(stt: _stt),
+            LogConsole(log: ref.read(diagnosticLogProvider)),
           ],
         ),
       ),
